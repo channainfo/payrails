@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CMD=$(jq -r '.tool_input.command // \"\"'); printf '%s' \"$CMD\" | grep -Eq '(^|[;&|] *)(uv +pip +install|pip[0-9]* +install|python[0-9.]* +-m +pip +install)' && printf '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"payrails tracks dependencies as IaC. Use `uv add <pkg>` / `uv remove <pkg>` so pyproject.toml and uv.lock stay in sync; pip install only mutates .venv and drifts from the lockfile.\"}}'; true",
+            "statusMessage": "Checking dependency command is IaC-synced"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CMD=$(jq -r '.tool_input.command // \"\"'); printf '%s' \"$CMD\" | grep -Eq '(^|[;&|] *)uv +(add|remove) ' && printf '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"payrails dependency changed: pyproject.toml and uv.lock were updated by uv. Commit both (the IaC) to keep the env reproducible: git add pyproject.toml uv.lock.\"}}'; true"
+          }
+        ]
+      }
+    ]
+  }
+}
