@@ -1,9 +1,14 @@
 # payrails — reproducible entry points.
 # Everything the project needs is a `make` target; no hidden manual steps.
 
+# Don't leak a venv activated in the caller's shell into our recipes. If another
+# project's venv is active (VIRTUAL_ENV set), uv warns and ignores it; unexporting
+# it here keeps every `uv` call pinned to THIS project's .venv, warning-free.
+unexport VIRTUAL_ENV
+
 .DEFAULT_GOAL := help
 
-.PHONY: help setup lock sync test verify clean
+.PHONY: help setup lock sync lint format typecheck test verify clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -18,15 +23,30 @@ sync: ## Build/update .venv to match uv.lock
 lock: ## Re-resolve deps from pyproject.toml and rewrite uv.lock
 	uv lock
 
-test: ## Run the smoke suite (standard-library unittest, no third-party deps)
-# `uv run` executes inside the project venv (where payrails is installed), so imports resolve.
-# `unittest discover` auto-finds tests — no list to maintain: -s tests searches the tests/ dir,
-# -p "test_*.py" collects only files matching that pattern, -v prints one line per test.
-	uv run python -m unittest discover -s tests -p "test_*.py" -v
+lint: ## Lint + check formatting with ruff (read-only; fails if either complains)
+# `ruff check` is the linter (unused imports, bugs); `ruff format --check` fails if any file
+# is not already formatted. Neither modifies files — use `make format` to apply fixes.
+	uv run ruff check .
+	uv run ruff format --check .
 
-verify: ## Commit gate: lockfile in sync, env reproducible, package imports, builds, tests pass
+format: ## Auto-fix lint issues and reformat with ruff (modifies files)
+	uv run ruff check --fix .
+	uv run ruff format .
+
+typecheck: ## Static type-check the typed package + tests with mypy
+	uv run mypy src tests
+
+test: ## Run the full suite with coverage (pytest; collects both pytest + unittest styles)
+# `uv run` executes inside the project venv (where payrails is installed), so imports resolve.
+# pytest auto-discovers tests/ (testpaths in pyproject [tool.pytest.ini_options]) and also
+# collects the stdlib unittest TestCase in test_smoke.py. --cov reports package line coverage.
+	uv run pytest --cov=payrails
+
+verify: ## Commit gate: lock synced, env reproducible, lint + types clean, imports, builds, tests pass
 	uv lock --check
 	uv sync --frozen
+	$(MAKE) lint
+	$(MAKE) typecheck
 	uv run python -c "import payrails; print(payrails.hello())"
 	uv build
 	$(MAKE) test
